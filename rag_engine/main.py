@@ -1,6 +1,7 @@
 import sys
 import os
-import ollama
+from dotenv import load_dotenv
+from langchain_google_genai import ChatGoogleGenerativeAI
 from utils import (
     load_pdfs,
     split_documents,
@@ -9,9 +10,24 @@ from utils import (
 )
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# Load .env explicitly from rag_engine/.env
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
 # Paths for PDFs and FAISS vector store
 DATA_PATH = os.path.join(BASE_DIR, "data")
 VECTOR_STORE_PATH = os.path.join(BASE_DIR, "vector_store")
+
+# Initialize Gemini LLM
+def get_llm():
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY not found in rag_engine/.env")
+    return ChatGoogleGenerativeAI(
+        model="gemini-3.5-flash-lite",
+        google_api_key=api_key,
+        temperature=0.2,
+    )
 
 # ---------------------------------------------------------
 # Function: build_rag
@@ -43,7 +59,7 @@ def retrieve(query, k=3):
 
 # ---------------------------------------------------------
 # Function: generate_answer
-# Uses retrieved chunks + Llama 3 to generate an answer.
+# Uses retrieved chunks + Google Gemini API to generate an answer.
 # ---------------------------------------------------------
 def generate_answer(query):
     docs = retrieve(query)
@@ -75,24 +91,19 @@ Question:
 Answer:
 """
 
-    # Send the prompt to Ollama (Llama 3)
-    response = ollama.chat(
-        model="llama3",
-        messages=[
-            {"role": "user", "content": prompt}
-        ]
-    )
+    llm = get_llm()
+    response = llm.invoke(prompt)
 
     return {
-        "answer": response["message"]["content"],
+        "answer": response.content,
         "references": [doc.page_content[:300] for doc in docs]
     }
+
 def add_new_pdf(pdf_path):
     """
     Add only the newly uploaded PDF to the existing FAISS index.
     This avoids rebuilding the entire database.
     """
-
     from langchain_community.document_loaders import PyPDFLoader
 
     print(f"Processing new PDF: {pdf_path}")
@@ -116,17 +127,22 @@ def add_new_pdf(pdf_path):
     vector_store.save_local(VECTOR_STORE_PATH)
 
     print("New PDF added to FAISS successfully!")
+
 # ---------------------------------------------------------
 # Command-line execution
 # ---------------------------------------------------------
 if __name__ == "__main__":
-    # Force UTF-8 encoding for Windows console
-    import sys
+    # Force UTF-8 encoding
     sys.stdout.reconfigure(encoding='utf-8')
 
     # If user passes --build, create the FAISS database
     if len(sys.argv) > 1 and sys.argv[1] == "--build":
         build_rag()
+
+    # If user passes --add <pdf_path>, append a single PDF
+    elif len(sys.argv) > 2 and sys.argv[1] == "--add":
+        pdf_path = sys.argv[2]
+        add_new_pdf(pdf_path)
 
     # Otherwise, answer the query
     elif len(sys.argv) > 1:
@@ -136,11 +152,9 @@ if __name__ == "__main__":
 
         # Print only the answer (safe for backend)
         print(result["answer"])
-    elif len(sys.argv) > 2 and sys.argv[1] == "--add":
-      pdf_path = sys.argv[2]
-      add_new_pdf(pdf_path)
 
     else:
         print("Usage:")
         print("python main.py --build")
+        print("python main.py --add <path_to_pdf>")
         print("python main.py <your question>")
