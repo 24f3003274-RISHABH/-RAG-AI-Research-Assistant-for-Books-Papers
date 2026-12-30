@@ -22,7 +22,7 @@ router.post("/", (req, res) => {
   );
 
   // Run Python script
-  const pythonProcess = spawn("python", [pythonScript, query]);
+  const pythonProcess = spawn(path.join(__dirname, "../../.venv/bin/python"), [pythonScript, query]);
 
   let result = "";
   let error = "";

@@ -55,7 +55,7 @@ router.post("/", upload.single("pdf"), (req, res) => {
       "../../rag_engine/main.py"
     );
 
-    const pythonProcess = spawn("python", [
+    const pythonProcess = spawn(path.join(__dirname, "../../.venv/bin/python"), [
       pythonScript,
       "--add",
       destinationPath,
